@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Isän joulukalenteri</title>
+<title>Pirjon ja Jyrkin joulukalenteri</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕯️</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -648,12 +648,14 @@ const ASETUKSET = {
   SUPABASE_URL: "https://mpsxvfptricrfisrbehp.supabase.co",
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1wc3h2ZnB0cmljcmZpc3JiZWhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQzMDEyNzksImV4cCI6MjEwOTg3NzI3OX0.-RyMIL3Q7g_l4V0xavw8koCUGheTvk8_OYD3mlVLxRY",
 
-  OTSIKKO: "Jyrkin Jouluinen Joulukalenteri",
+  OTSIKKO: "Pirjon ja Jyrkin joulukalenteri",
   TERVEISET: "T: Lapset perheineen",
 
-  //
+  // Sisarusten nimet
   SISARUKSET: ["Harri", "Elisa", "Samuli", "Ville", "Annmari", "Iiris"],
-  NAYTA_TEKIJA: false,
+
+  NAYTA_TEKIJA: false,      // true = Pirjo ja Jyrki näkevät jokaisen sisällön alla, kuka sen lisäsi
+
   LUUKKUJA: 24,
   SEKOITA_JARJESTYS: true   // true = luukut sekaisin kuten perinteisessä kalenterissa
 };
@@ -934,7 +936,7 @@ function sisaltoNakyma(s) {
   const allekirjoitus = A.NAYTA_TEKIJA ? h("p", { class: "allekirjoitus" }, `– ${s.tekija}`) : null;
   if (s.laji === "kuva" || s.laji === "video") {
     const media = s.laji === "kuva"
-      ? h("img", { src: url(s), alt: s.teksti || `Kuva, ${s.tekija}`, loading: "lazy" })
+      ? h("img", { src: url(s), alt: s.teksti || "Kuva", loading: "lazy" })
       : h("video", { src: url(s), controls: true, playsinline: true, preload: "metadata" });
     return h("div", { class: "osa" },
       h("figure", {}, media, s.teksti || s.otsikko ? h("figcaption", {}, s.otsikko ? s.otsikko + (s.teksti ? "\n" : "") : "", s.teksti || "") : null),
@@ -1016,7 +1018,7 @@ function piirraTekijat() {
     h("header", { class: "ylapalkki" },
       h("div", {},
         h("h1", {}, A.OTSIKKO),
-        h("p", { class: "ala" }, "Tekijöiden näkymä. Isä ei näe tätä.")),
+        h("p", { class: "ala" }, "Tekijöiden näkymä. Pirjo ja Jyrki eivät näe tätä.")),
       h("nav", { class: "valilehdet", role: "tablist", "aria-label": "Näkymät" },
         valilehdet.map(([id, nimi]) => h("button", {
           role: "tab", type: "button", "aria-selected": String(tila.valilehti === id),
@@ -1211,7 +1213,7 @@ function tekstiLohko() {
     TEKSTILAJIT.map(l => h("option", { value: l }, LAJIT[l])));
   const otsikko = h("input", { class: "kentta", id: "t-otsikko", maxlength: "200" });
   const teksti = h("textarea", { class: "kentta", id: "t-teksti", rows: "7", maxlength: "5000",
-    placeholder: "Kirjoita isälle lause, runo, vitsi tai muisto." });
+    placeholder: "Kirjoita Pirjolle ja Jyrkille lause, runo, vitsi tai muisto." });
   const nappi = h("button", { class: "nappi", type: "submit" }, "Tallenna teksti");
   return h("form", {
       class: "lohko",
@@ -1354,7 +1356,7 @@ function luukkuPaneeli(l, sis, kaytto) {
 
   return h("section", { class: "lohko" },
     h("h2", {}, `Luukku ${l.paiva}`),
-    h("p", { class: "ala" }, `Aukeaa ${l.paiva}. joulukuuta. Isä näkee sisällöt tässä järjestyksessä.`),
+    h("p", { class: "ala" }, `Aukeaa ${l.paiva}. joulukuuta. Pirjo ja Jyrki näkevät sisällöt tässä järjestyksessä.`),
     rivit.length
       ? h("ol", { class: "rivit" }, rivit)
       : h("p", { class: "tyhja" }, "Luukku on tyhjä. Lisää siihen sisältöä alta."),
@@ -1426,17 +1428,17 @@ function nakymaEsikatsele() {
 
   return [
     h("section", { class: "lohko" },
-      h("h2", {}, "Esikatsele isän näkymää"),
-      h("p", { class: "ala" }, "Voit kokeilla luukkujen avaamista. Esikatselu ei merkitse luukkuja isälle avatuiksi."),
+      h("h2", {}, "Esikatsele Pirjon ja Jyrkin näkymää"),
+      h("p", { class: "ala" }, "Voit kokeilla luukkujen avaamista. Esikatselu ei merkitse luukkuja avatuiksi."),
       otsake, liukuri,
       h("div", { class: "esikatselu-kehys" }, rakennaKalenteri(d, { esikatselu: true }))),
     h("section", { class: "lohko" },
       h("h2", {}, "Jaa linkit"),
-      linkkiRivi("Isän linkki", pohja, "Isä näkee vain luukut eikä tarvitse perhekoodia."),
+      linkkiRivi("Pirjon ja Jyrkin linkki", pohja, "He näkevät vain luukut eivätkä tarvitse perhekoodia."),
       linkkiRivi("Tekijöiden linkki", pohja + "#tekijat", "Lähetä sisaruksille yhdessä perhekoodin kanssa."),
       h("p", { class: "ala" }, avatut.length
-        ? `Isä on avannut luukut ${avatut.join(", ")}.`
-        : "Isä ei ole vielä avannut yhtään luukkua."))
+        ? `Pirjo ja Jyrki ovat avanneet luukut ${avatut.join(", ")}.`
+        : "Pirjo ja Jyrki eivät ole vielä avanneet yhtään luukkua."))
   ];
 }
 
