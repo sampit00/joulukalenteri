@@ -553,7 +553,19 @@ div.esikatselu-mini {
 .kortti-teksti strong { display: block; }
 .kortti-tiedot { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 6px; font-size: .86rem; color: var(--muste2); }
 .kortti-tiedot .kaytossa { color: var(--kuusi); }
-.kortti-tiedot .linkkinappi { align-self: flex-start; padding-left: 0; }
+.kortti-tiedot .linkkinappi { padding-left: 0; }
+.kortti-napit { display: flex; gap: 14px; }
+.muokkaus { width: min(560px, 100%); margin: 6vh 0 0; }
+.muokkaus-media {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--tausta);
+}
+.muokkaus-napit { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.muokkaus-napit .nappi { margin: 0; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .kortti-tiedot .kaytossa { color: #7fc39f; } }
 
 .tilasto { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
@@ -1355,7 +1367,88 @@ function sisaltoKortti(s, paivat) {
     h("div", { class: "kortti-tiedot" },
       h("span", {}, `${LAJIT[s.laji] || s.laji}, ${s.tekija}`),
       h("span", { class: paivat ? "kaytossa" : "" }, paivat ? `Luukussa ${paivat.join(", ")}` : "Ei vielä luukussa"),
-      h("button", { class: "linkkinappi vaara", type: "button", onclick: () => poistaSisalto(s) }, "Poista")));
+      h("div", { class: "kortti-napit" },
+        h("button", { class: "linkkinappi", type: "button", onclick: () => avaaMuokkaus(s) }, "Muokkaa"),
+        h("button", { class: "linkkinappi vaara", type: "button", onclick: () => poistaSisalto(s) }, "Poista"))));
+}
+
+function avaaMuokkaus(s) {
+  const media = onMedia(s);
+  const alku = s.laji === "vitsi" ? jaaVitsi(s.teksti) : { kysymys: s.teksti || "", vastaus: "" };
+
+  const tekstiNimio = h("label", { class: "nimio", for: "m-teksti" },
+    media ? "Kuvateksti (vapaaehtoinen)" : s.laji === "vitsi" ? "Vitsi tai kysymys" : "Teksti");
+  const teksti = h("textarea", { class: "kentta", id: "m-teksti", rows: media ? "3" : "7", maxlength: "4800" }, alku.kysymys);
+  const vastaus = h("input", { class: "kentta", id: "m-vastaus", maxlength: "180", value: alku.vastaus, placeholder: "Esim. Jouluseitsemän" });
+  const vastausOsa = media ? null : h("div", { hidden: s.laji !== "vitsi" || null },
+    h("label", { class: "nimio", for: "m-vastaus" }, "Vastaus (vapaaehtoinen)"), vastaus);
+  const laji = media ? null : h("select", {
+      class: "kentta", id: "m-laji",
+      onchange: e => {
+        const v = e.target.value === "vitsi";
+        vastausOsa.hidden = !v;
+        tekstiNimio.textContent = v ? "Vitsi tai kysymys" : "Teksti";
+      }
+    },
+    TEKSTILAJIT.map(l => h("option", { value: l, selected: s.laji === l || null }, LAJIT[l])));
+  const otsikko = media ? null : h("input", { class: "kentta", id: "m-otsikko", maxlength: "200", value: s.otsikko || "" });
+  const nappi = h("button", { class: "nappi", type: "submit" }, "Tallenna muutokset");
+
+  const nappain = e => { if (e.key === "Escape") sulje(); };
+  const sulje = () => {
+    peite.remove();
+    document.body.classList.remove("lukittu");
+    document.removeEventListener("keydown", nappain);
+  };
+
+  const lomake = h("form", {
+      class: "lohko muokkaus",
+      onsubmit: async e => {
+        e.preventDefault();
+        const lajiArvo = media ? s.laji : laji.value;
+        if (!media && !teksti.value.trim()) { ilmoita("Teksti ei voi olla tyhjä."); teksti.focus(); return; }
+        const uusiTeksti = lajiArvo === "vitsi" && vastaus.value.trim()
+          ? teksti.value.trimEnd() + VITSI_EROTIN + vastaus.value.trim()
+          : teksti.value;
+        nappi.disabled = true;
+        nappi.textContent = "Tallennetaan…";
+        try {
+          await rpc("muokkaa_sisalto", {
+            p_koodi: tila.koodi, p_id: s.id, p_laji: lajiArvo,
+            p_otsikko: media ? (s.otsikko || null) : (otsikko.value.trim() || null),
+            p_teksti: uusiTeksti.trim() ? uusiTeksti : null
+          });
+          sulje();
+          await lataaData();
+          piirraTekijat();
+          ilmoita("Muutokset tallennettu.");
+        } catch (err) {
+          nappi.disabled = false;
+          nappi.textContent = "Tallenna muutokset";
+          ilmoita(/muokkaa_sisalto/.test((err && err.message) || "")
+            ? "Muokkaus ei ole vielä käytössä. Aja muokkaus.sql Supabasen SQL Editorissa."
+            : virheTeksti(err));
+        }
+      }
+    },
+    h("h2", {}, `Muokkaa sisältöä (${(LAJIT[s.laji] || s.laji).toLowerCase()}, ${s.tekija})`),
+    media ? mediaPieni(s, "muokkaus-media") : null,
+    laji ? [h("label", { class: "nimio", for: "m-laji" }, "Laji"), laji] : null,
+    otsikko ? [h("label", { class: "nimio", for: "m-otsikko" }, "Otsikko (vapaaehtoinen)"), otsikko] : null,
+    tekstiNimio, teksti,
+    vastausOsa,
+    h("div", { class: "muokkaus-napit" },
+      nappi,
+      h("button", { class: "nappi toissijainen", type: "button", onclick: sulje }, "Peruuta")));
+
+  const peite = h("div", {
+    class: "peite", role: "dialog", "aria-modal": "true", "aria-label": "Muokkaa sisältöä",
+    onclick: e => { if (e.target === peite) sulje(); }
+  }, lomake);
+  document.body.append(peite);
+  document.body.classList.add("lukittu");
+  document.addEventListener("keydown", nappain);
+  teksti.focus();
 }
 
 async function poistaSisalto(s) {
@@ -1417,6 +1510,7 @@ function luukkuPaneeli(l, sis, kaytto) {
         h("div", { class: "rivi-otsikko" }, otsake),
         h("div", { class: "ala" }, `${LAJIT[s.laji]}, ${s.tekija}`)),
       h("div", { class: "rivi-napit" },
+        h("button", { class: "ikoninappi", type: "button", "aria-label": "Muokkaa", title: "Muokkaa", onclick: () => avaaMuokkaus(s) }, "✎"),
         h("button", { class: "ikoninappi", type: "button", "aria-label": "Siirrä ylemmäs", disabled: i === 0 || null, onclick: () => siirra(l, i, -1) }, "↑"),
         h("button", { class: "ikoninappi", type: "button", "aria-label": "Siirrä alemmas", disabled: i === idt.length - 1 || null, onclick: () => siirra(l, i, 1) }, "↓"),
         h("button", { class: "ikoninappi", type: "button", "aria-label": "Poista luukusta", onclick: () => asetaLuukku(l, idt.filter((_, k) => k !== i)) }, "✕")));
