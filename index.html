@@ -331,6 +331,10 @@ body.lukittu { overflow: hidden; }
   animation: nousu .4s cubic-bezier(.22,.8,.25,1);
 }
 .vitsi-vastaus[hidden] { display: none; }
+.kuvakysymys { margin-top: .9em; padding: 1em 1.2em; border-radius: 4px; background: #f1ece1; }
+.kuvakysymys-teksti { font-size: 1.25rem; font-weight: 700; line-height: 1.35; }
+.kuvakysymys .vitsi-nappi { margin-top: .7em; }
+.kuvakysymys .vitsi-vastaus { margin-top: .6em; }
 .osa.teksti-lause p { font-size: 1.4rem; line-height: 1.45; }
 .allekirjoitus {
   margin-top: .5em !important;
@@ -545,6 +549,9 @@ input:focus-visible + .pudotus { outline: 3px solid var(--valo); outline-offset:
 .jono-rivi { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: center; }
 .jono-nimi { font-size: .88rem; color: var(--muste2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 4px; }
 .jono-tila { font-size: .88rem; margin-top: 4px; }
+.jono-kysymys { display: grid; gap: 6px; margin-top: 6px; }
+.jono-rivi .linkkinappi { padding-left: 0; font-size: .9rem; }
+.merkki { display: inline-block; margin-left: 6px; padding: 0 .45em; border-radius: 999px; background: var(--okra); color: #fff; font-size: .75rem; font-weight: 700; vertical-align: 1px; }
 .jono-tila.valmis { color: var(--kuusi); }
 .jono-tila.virhe { color: var(--ensisijainen); }
 .esikatselu-mini {
@@ -762,8 +769,30 @@ function puraVisa(teksti) {
   } catch { return null; }
 }
 function pakkaaVisa(v) { return VISA_TUNNISTE + JSON.stringify(v); }
+
+// Kuvan/videon kuvateksti, kysymys ja piilotettu vastaus tallennetaan samaan tekstikenttään.
+const KYSYMYS_TUNNISTE = "[[JK_KYSYMYS_V1]]";
+function puraMedia(s) {
+  const t = (s && s.teksti) || "";
+  if (t.startsWith(KYSYMYS_TUNNISTE)) {
+    try {
+      const v = JSON.parse(t.slice(KYSYMYS_TUNNISTE.length));
+      return { kuvateksti: String(v.kuvateksti || ""), kysymys: String(v.kysymys || ""), vastaus: String(v.vastaus || "") };
+    } catch {}
+  }
+  return { kuvateksti: t, kysymys: "", vastaus: "" };
+}
+function pakkaaMedia(kuvateksti, kysymys, vastaus) {
+  kuvateksti = (kuvateksti || "").trim(); kysymys = (kysymys || "").trim(); vastaus = (vastaus || "").trim();
+  if (!kysymys && !vastaus) return kuvateksti || null;
+  return KYSYMYS_TUNNISTE + JSON.stringify({ kuvateksti, kysymys, vastaus });
+}
+const onMediaKysymys = s => (s.laji === "kuva" || s.laji === "video") && !!puraMedia(s).kysymys;
 function sisaltoLaji(s) { return onVisa(s) ? "visa" : s.laji; }
-function lajiNimi(s) { const l = sisaltoLaji(s); return LAJIT[l] || l; }
+function lajiNimi(s) {
+  const l = sisaltoLaji(s);
+  return (LAJIT[l] || l) + (onMediaKysymys(s) ? " + kysymys" : "");
+}
 
 function jaaVitsi(teksti) {
   const t = teksti || "";
@@ -775,6 +804,10 @@ function naytettavaTeksti(s) {
   if (onVisa(s)) {
     const v = puraVisa(s.teksti);
     return v ? `${v.kysymys}\nA) ${v.vaihtoehdot[0]}  B) ${v.vaihtoehdot[1]}  C) ${v.vaihtoehdot[2]}  D) ${v.vaihtoehdot[3]}` : "Visa-kysymys";
+  }
+  if (s.laji === "kuva" || s.laji === "video") {
+    const m = puraMedia(s);
+    return [m.kuvateksti, m.kysymys && `Kysymys: ${m.kysymys}`, m.vastaus && `Vastaus: ${m.vastaus}`].filter(Boolean).join("\n");
   }
   if (s.laji !== "vitsi") return s.teksti || "";
   const { kysymys, vastaus } = jaaVitsi(s.teksti);
@@ -1101,11 +1134,23 @@ function sisaltoNakyma(s, tilaVisa) {
   const allekirjoitus = A.NAYTA_TEKIJA ? h("p", { class: "allekirjoitus" }, `– ${s.tekija}`) : null;
   if (onVisa(s)) return visaNakyma(s, tilaVisa, allekirjoitus);
   if (s.laji === "kuva" || s.laji === "video") {
+    const m = puraMedia(s);
     const media = s.laji === "kuva"
-      ? h("img", { src: url(s), alt: s.teksti || "Kuva", loading: "lazy" })
+      ? h("img", { src: url(s), alt: m.kuvateksti || m.kysymys || "Kuva", loading: "lazy" })
       : h("video", { src: url(s), controls: true, playsinline: true, preload: "metadata" });
+    let kysymysEl = null;
+    if (m.kysymys) {
+      const vastausEl = m.vastaus ? h("p", { class: "vitsi-vastaus", hidden: true, tabindex: "-1" }, m.vastaus) : null;
+      const nappi = m.vastaus ? h("button", {
+        class: "vitsi-nappi", type: "button",
+        onclick: () => { vastausEl.hidden = false; nappi.remove(); vastausEl.focus(); }
+      }, "Näytä vastaus") : null;
+      kysymysEl = h("div", { class: "kuvakysymys" },
+        h("p", { class: "kuvakysymys-teksti" }, m.kysymys), nappi, vastausEl);
+    }
     return h("div", { class: "osa" },
-      h("figure", {}, media, s.teksti || s.otsikko ? h("figcaption", {}, s.otsikko ? s.otsikko + (s.teksti ? "\n" : "") : "", s.teksti || "") : null),
+      h("figure", {}, media, m.kuvateksti || s.otsikko ? h("figcaption", {}, s.otsikko ? s.otsikko + (m.kuvateksti ? "\n" : "") : "", m.kuvateksti) : null),
+      kysymysEl,
       allekirjoitus);
   }
   if (s.laji === "vitsi") {
@@ -1279,6 +1324,22 @@ function tiedostoLohko() {
         "aria-label": `Kuvateksti tiedostolle ${j.tiedosto.name}`,
         disabled: tila.lataus || null, oninput: e => { j.teksti = e.target.value; }
       }),
+      j.kysymysAuki
+        ? h("div", { class: "jono-kysymys" },
+            h("input", {
+              class: "kentta", placeholder: "Kysymys, esim. Missä tämä kuva on otettu?", value: j.kysymys, maxlength: "500",
+              "aria-label": `Kysymys tiedostolle ${j.tiedosto.name}`,
+              disabled: tila.lataus || null, oninput: e => { j.kysymys = e.target.value; }
+            }),
+            h("input", {
+              class: "kentta", placeholder: "Vastaus (piilossa, kunnes painetaan Näytä vastaus)", value: j.vastaus, maxlength: "500",
+              "aria-label": `Vastaus tiedostolle ${j.tiedosto.name}`,
+              disabled: tila.lataus || null, oninput: e => { j.vastaus = e.target.value; }
+            }))
+        : h("button", {
+            class: "linkkinappi", type: "button", disabled: tila.lataus || null,
+            onclick: () => { j.kysymysAuki = true; piirraTekijat(); }
+          }, "+ Lisää kysymys ja piilotettu vastaus"),
       j.tila ? h("div", { class: `jono-tila ${j.tila}` }, j.viesti) : null),
     h("button", {
       class: "ikoninappi", type: "button", "aria-label": "Poista jonosta", disabled: tila.lataus || null,
@@ -1305,7 +1366,7 @@ function lisaaJonoon(files) {
       ilmoita(`${f.name} on ${mt(f.size)} Mt. Videon enimmäiskoko on 50 Mt.`);
       continue;
     }
-    tila.jono.push({ tiedosto: f, esikatselu: URL.createObjectURL(f), teksti: "", tila: "", viesti: "" });
+    tila.jono.push({ tiedosto: f, esikatselu: URL.createObjectURL(f), teksti: "", kysymys: "", vastaus: "", kysymysAuki: false, tila: "", viesti: "" });
   }
   piirraTekijat();
 }
@@ -1368,7 +1429,7 @@ async function lataaJono() {
       const { laji, polku } = await lataaTiedosto(j.tiedosto);
       await rpc("lisaa_sisalto", {
         p_koodi: tila.koodi, p_tekija: tila.nimi, p_laji: laji,
-        p_otsikko: null, p_teksti: j.teksti.trim() || null, p_tiedosto: polku
+        p_otsikko: null, p_teksti: pakkaaMedia(j.teksti, j.kysymys, j.vastaus), p_tiedosto: polku
       });
       j.tila = "valmis";
       j.viesti = "Ladattu";
@@ -1513,6 +1574,7 @@ function sisaltoKortti(s, paivat) {
     onMedia(s)
       ? h("div", { class: "kortti-media" }, mediaPieni(s, "kansi"))
       : h("div", { class: "kortti-teksti" }, s.otsikko ? h("strong", {}, s.otsikko) : null, naytettavaTeksti(s)),
+    onMediaKysymys(s) ? h("div", { class: "kortti-tiedot" }, naytettavaTeksti(s).split("\n").map(r => h("span", {}, r))) : null,
     h("div", { class: "kortti-tiedot" },
       h("span", {}, `${lajiNimi(s)}, ${s.tekija}`),
       h("span", { class: paivat ? "kaytossa" : "" }, paivat ? `Luukussa ${paivat.join(", ")}` : "Ei vielä luukussa"),
@@ -1525,8 +1587,15 @@ function avaaMuokkaus(s) {
   const media = onMedia(s);
   const visa = onVisa(s);
   const visaAlku = visa ? puraVisa(s.teksti) : null;
+  const mediaAlku = media ? puraMedia(s) : null;
   const alku = visa ? { kysymys: visaAlku.kysymys, vastaus: "" }
+    : media ? { kysymys: mediaAlku.kuvateksti, vastaus: "" }
     : s.laji === "vitsi" ? jaaVitsi(s.teksti) : { kysymys: s.teksti || "", vastaus: "" };
+  const mediaKysymys = h("input", { class: "kentta", id: "m-mkysymys", maxlength: "500", value: mediaAlku ? mediaAlku.kysymys : "", placeholder: "Esim. Missä tämä kuva on otettu?" });
+  const mediaVastaus = h("input", { class: "kentta", id: "m-mvastaus", maxlength: "500", value: mediaAlku ? mediaAlku.vastaus : "", placeholder: "Piilossa, kunnes painetaan Näytä vastaus" });
+  const mediaKysymysOsa = media ? h("div", {},
+    h("label", { class: "nimio", for: "m-mkysymys" }, "Kysymys (vapaaehtoinen)"), mediaKysymys,
+    h("label", { class: "nimio", for: "m-mvastaus" }, "Vastaus (vapaaehtoinen)"), mediaVastaus) : null;
 
   const tekstiNimio = h("label", { class: "nimio", for: "m-teksti" },
     media ? "Kuvateksti (vapaaehtoinen)" : visa ? "Kysymys" : s.laji === "vitsi" ? "Vitsi tai kysymys" : "Teksti");
@@ -1577,7 +1646,9 @@ function avaaMuokkaus(s) {
         if (!media && !teksti.value.trim()) { ilmoita("Teksti ei voi olla tyhjä."); teksti.focus(); return; }
         let uusiTeksti = teksti.value;
         let tallennettavaLaji = lajiArvo;
-        if (lajiArvo === "visa") {
+        if (media) {
+          uusiTeksti = pakkaaMedia(teksti.value, mediaKysymys.value, mediaVastaus.value) || "";
+        } else if (lajiArvo === "visa") {
           const vaihtoehdot = visaVaihtoehdot.map(x => x.kentta.value.trim());
           if (vaihtoehdot.some(x => !x)) { ilmoita("Täytä kaikki neljä vastausvaihtoehtoa."); visaVaihtoehdot.find(x => !x.kentta.value.trim()).kentta.focus(); return; }
           tallennettavaLaji = "muu";
@@ -1611,6 +1682,7 @@ function avaaMuokkaus(s) {
     laji ? [h("label", { class: "nimio", for: "m-laji" }, "Laji"), laji] : null,
     otsikko ? [h("label", { class: "nimio", for: "m-otsikko" }, "Otsikko (vapaaehtoinen)"), otsikko] : null,
     tekstiNimio, teksti,
+    mediaKysymysOsa,
     vastausOsa, visaOsa,
     h("div", { class: "muokkaus-napit" },
       nappi,
@@ -1678,7 +1750,9 @@ function luukkuPaneeli(l, sis, kaytto) {
   const rivit = idt.map((id, i) => {
     const s = sis.get(id);
     if (!s) return null;
-    const otsake = s.otsikko || (onMedia(s) ? (s.teksti || LAJIT[s.laji]) : lyhenna(naytettavaTeksti(s).replace(/\n/g, " "), 80));
+    const otsake = s.otsikko || (onMedia(s)
+      ? (puraMedia(s).kysymys || puraMedia(s).kuvateksti || LAJIT[s.laji])
+      : lyhenna(naytettavaTeksti(s).replace(/\n/g, " "), 80));
     return h("li", { class: "rivi" },
       mediaPieni(s, "esikatselu-mini"),
       h("div", { class: "rivi-tiedot" },
