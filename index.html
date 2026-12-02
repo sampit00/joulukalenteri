@@ -216,6 +216,26 @@ body.isa-tila {
 
 .ikkuna.avattu .ovi { transform: rotateY(-108deg); }
 .ikkuna.avattu .nro { opacity: 0; transition: opacity .2s .25s; }
+/* Avatun luukun numero ikkunan sisäpuolella */
+.sisus-nro {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  transform: translateX(-50%);
+  min-width: 2.1em;
+  padding: .12em .5em;
+  border-radius: 999px;
+  background: rgba(14, 27, 44, .78);
+  color: #f7f0e1;
+  font-family: var(--serif);
+  font-weight: 800;
+  font-size: clamp(1rem, 3vw, 1.5rem);
+  line-height: 1.2;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,.35);
+  opacity: 0;
+}
+.ikkuna.avattu .sisus-nro { opacity: 1; transition: opacity .3s .45s; }
 .ikkuna.lukossa { cursor: default; }
 .ikkuna.lukossa .ovi { filter: saturate(.7) brightness(.82); }
 
@@ -1011,7 +1031,8 @@ function rakennaKalenteri(d, { esikatselu = false } = {}) {
 function ikkuna(l, t, esikatselu, paivitaTila) {
   const p = l.paiva;
   const vari = p === A.LUUKKUJA ? "aatto" : ["kuusi", "sini", "okra", "harmaa"][p % 4];
-  const sisus = h("span", { class: "sisus", "aria-hidden": "true" });
+  const sisus = h("span", { class: "sisus", "aria-hidden": "true" },
+    h("span", { class: "sisus-nro" }, String(p)));
   const kuva = (l.sisallot || []).find(s => s.laji === "kuva");
   if (kuva) {
     sisus.style.backgroundImage =
