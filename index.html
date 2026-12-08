@@ -733,6 +733,14 @@ body.isa-tila .lohko { color: var(--muste); }
   .ikkuna.tanaan::after, .ikkuna.ravistus, .kirje, .osa .vitsi-vastaus { animation: none; }
   .ilmoitus { transition: none; }
 }
+
+/* Operaatio JOULU - koko näytön pelikerros */
+.operatio-peite { position:fixed; inset:0; z-index:1000; display:flex; flex-direction:column; background:#101a16; padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0); }
+.operatio-ylapalkki { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 14px; color:#f1e8d2; background:#17251f; border-bottom:1px solid rgba(199,170,112,.45); font:600 14px/1.3 system-ui,sans-serif; }
+.operatio-sulje { border:1px solid #c7aa70; border-radius:999px; padding:8px 16px; background:#c7aa70; color:#17251f; font:700 14px system-ui,sans-serif; cursor:pointer; }
+.operatio-frame { display:block; flex:1 1 auto; width:100%; min-height:0; border:0; background:#17251f; }
+@media (prefers-reduced-motion: reduce) { .operatio-peite { scroll-behavior:auto; } }
+
 </style>
 </head>
 <body>
@@ -1099,7 +1107,11 @@ function avaaKirje(l, palautaFokus) {
         h("span", { class: "kirje-nro" }, l.paiva),
         h("span", { class: "kirje-pvm" }, `${l.paiva}. joulukuuta`)),
       visaPisteet,
-      sisallot.length ? sisallot.map(s => sisaltoNakyma(s, visaTila)) : h("p", { class: "tyhja" }, "Tämä luukku on tyhjä.")));
+      sisallot.length ? sisallot.map(s => sisaltoNakyma(s, visaTila)) : h("p", { class: "tyhja" }, "Tämä luukku on tyhjä."),
+      l.paiva === 24 ? h("section", { class: "osa operaatio-kutsu" },
+        h("h2", {}, "Erikoistehtävä: Operaatio JOULU"),
+        h("p", {}, "Pohjoisnavan tiedustelupalvelu tarvitsee apuanne. Ratkaiskaa kaikki 12 asiakirjaa ja selvittäkää joulupukin tarinan salaisuus."),
+        h("button", { class: "nappi", type: "button", onclick: avaaOperaatioJoulu }, "Avaa koko näytön peli")) : null));
   document.body.append(peite);
   document.body.classList.add("lukittu");
   document.addEventListener("keydown", nappain);
@@ -1898,6 +1910,24 @@ function linkkiRivi(otsikko, arvo, selite) {
 }
 
 kaynnista();
+
+
+/* Käynnistää erillisen Operaatio JOULU -pelin kalenterin päälle. */
+function avaaOperaatioJoulu() {
+  if (document.querySelector(".operatio-peite")) return;
+  const peite = h("div", { class: "operatio-peite", role: "dialog", "aria-modal": "true", "aria-label": "Operaatio JOULU" });
+  const sulje = () => { peite.remove(); document.body.classList.remove("lukittu"); document.removeEventListener("keydown", sulkuNappain); };
+  const sulkuNappain = e => { if (e.key === "Escape") sulje(); };
+  const palkki = h("div", { class: "operatio-ylapalkki" },
+    h("span", {}, "POHJOISNAVAN TIEDUSTELUPALVELU · OPERAATIO JOULU"),
+    h("button", { class: "operatio-sulje", type: "button", onclick: sulje, "aria-label": "Sulje peli ja palaa kalenteriin" }, "Sulje peli ×"));
+  const frame = h("iframe", { class: "operatio-frame", src: "operaatio-joulu.html", title: "Operaatio JOULU – 12 tehtävän peli", allow: "fullscreen" });
+  peite.append(palkki, frame);
+  document.body.append(peite);
+  document.body.classList.add("lukittu");
+  document.addEventListener("keydown", sulkuNappain);
+  peite.querySelector("button").focus();
+}
 </script>
 </body>
 </html>
