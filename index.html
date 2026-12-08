@@ -1108,7 +1108,7 @@ function avaaKirje(l, palautaFokus) {
         h("span", { class: "kirje-pvm" }, `${l.paiva}. joulukuuta`)),
       visaPisteet,
       sisallot.length ? sisallot.map(s => sisaltoNakyma(s, visaTila)) : h("p", { class: "tyhja" }, "Tämä luukku on tyhjä."),
-      l.paiva === 24 ? h("section", { class: "osa operaatio-kutsu" },
+      l.paiva === 11 ? h("section", { class: "osa operaatio-kutsu" },
         h("h2", {}, "Erikoistehtävä: Operaatio JOULU"),
         h("p", {}, "Pohjoisnavan tiedustelupalvelu tarvitsee apuanne. Ratkaiskaa kaikki 12 asiakirjaa ja selvittäkää joulupukin tarinan salaisuus."),
         h("button", { class: "nappi", type: "button", onclick: avaaOperaatioJoulu }, "Avaa koko näytön peli")) : null));
@@ -1613,6 +1613,7 @@ function sisaltoKortti(s, paivat) {
       h("span", { class: paivat ? "kaytossa" : "" }, paivat ? `Luukussa ${paivat.join(", ")}` : "Ei vielä luukussa"),
       h("div", { class: "kortti-napit" },
         h("button", { class: "linkkinappi", type: "button", onclick: () => avaaMuokkaus(s) }, "Muokkaa"),
+        h("button", { class: "linkkinappi", type: "button", onclick: () => kopioiSisalto(s, paivat && paivat[0]) }, "Kopioi"),
         h("button", { class: "linkkinappi vaara", type: "button", onclick: () => poistaSisalto(s) }, "Poista"))));
 }
 
@@ -1731,6 +1732,105 @@ function avaaMuokkaus(s) {
   teksti.focus();
 }
 
+/* ---------- Kopioi sisältö ja luukku itsenäisiksi kopioiksi ---------- */
+function kysyKohdePaiva(lahtoPaiva, kuvaus = "sisällön") {
+  const vastaus = prompt(`Mille luukulle ${kuvaus} kopioidaan? Anna päivä 1–${A.LUUKKUJA}.`, String(lahtoPaiva || ""));
+  if (vastaus === null) return null;
+  const paiva = Number(vastaus.trim());
+  if (!Number.isInteger(paiva) || paiva < 1 || paiva > A.LUUKKUJA) {
+    ilmoita(`Anna kelvollinen luukun numero väliltä 1–${A.LUUKKUJA}.`);
+    return null;
+  }
+  return paiva;
+}
+
+async function kopioiSisaltoTietueena(s) {
+  const vanhatIdt = new Set(tila.data.sisallot.map(x => String(x.id)));
+  let uusiTiedosto = null;
+  let tietueLuotu = false;
+  try {
+    if (onMedia(s)) {
+      if (!s.tiedosto) throw new Error("Kuvan tai videon tiedostopolku puuttuu.");
+      const { data: blob, error: latausVirhe } = await sb.storage.from(SAILIO).download(s.tiedosto);
+      if (latausVirhe) throw latausVirhe;
+      if (!blob) throw new Error("Alkuperäistä mediaa ei voitu ladata kopiointia varten.");
+      const paate = /\.([a-z0-9]{1,8})$/i.exec(s.tiedosto);
+      uusiTiedosto = `${uusiId()}.${paate ? paate[1].toLowerCase() : (s.laji === "video" ? "mp4" : "jpg")}`;
+      const { error: tallennusVirhe } = await sb.storage.from(SAILIO).upload(uusiTiedosto, blob, {
+        contentType: blob.type || undefined, cacheControl: "31536000", upsert: false
+      });
+      if (tallennusVirhe) throw tallennusVirhe;
+    }
+
+    const tulos = await rpc("lisaa_sisalto", {
+      p_koodi: tila.koodi,
+      p_tekija: s.tekija || tila.nimi,
+      p_laji: s.laji,
+      p_otsikko: s.otsikko || null,
+      p_teksti: s.teksti || null,
+      p_tiedosto: uusiTiedosto
+    });
+    tietueLuotu = true;
+    await lataaData();
+    const uudet = tila.data.sisallot.filter(x => !vanhatIdt.has(String(x.id)));
+    let uusi = null;
+    // Prefer a new row identified by the RPC return value; otherwise use the one new row.
+    const palautettuId = typeof tulos === "string" ? tulos : tulos && (tulos.id || tulos[0]?.id);
+    if (palautettuId != null) uusi = tila.data.sisallot.find(x => String(x.id) === String(palautettuId));
+    if (!uusi && uudet.length === 1) uusi = uudet[0];
+    if (!uusi) throw new Error("Kopio luotiin, mutta sen tunnistaminen ei onnistunut. Päivitä näkymä ja tarkista sisältöallas.");
+    return uusi;
+  } catch (e) {
+    if (uusiTiedosto && !tietueLuotu) {
+      try { await sb.storage.from(SAILIO).remove([uusiTiedosto]); } catch {}
+    }
+    throw e;
+  }
+}
+
+async function kopioiSisalto(s, lahtoPaiva = null) {
+  const kohdePaiva = kysyKohdePaiva(lahtoPaiva, "sisältö");
+  if (kohdePaiva === null) return;
+  if (!tila.data.luukut.some(l => l.paiva === kohdePaiva)) { ilmoita(`Luukkua ${kohdePaiva} ei löytynyt.`); return; }
+  try {
+    ilmoita("Kopioidaan sisältöä…");
+    const kopio = await kopioiSisaltoTietueena(s);
+    const kohde = tila.data.luukut.find(l => l.paiva === kohdePaiva);
+    const liitetty = await asetaLuukku(kohde, [...kohde.sisalto_idt, kopio.id]);
+    if (!liitetty) throw new Error("Kopio luotiin sisältöaltaaseen, mutta sen liittäminen kohdeluukkuun epäonnistui.");
+    piirraTekijat();
+    ilmoita(`Sisältö kopioitu luukkuun ${kohdePaiva}. Voit nyt muokata kopiota erikseen.`);
+  } catch (e) { ilmoita("Kopiointi epäonnistui: " + virheTeksti(e)); }
+}
+
+async function kopioiKokoLuukku(lahto) {
+  const kohdePaiva = kysyKohdePaiva(lahto.paiva, `koko luukku ${lahto.paiva}`);
+  if (kohdePaiva === null) return;
+  if (kohdePaiva === lahto.paiva) { ilmoita("Valitse eri kohdeluukku kuin lähdeluukku."); return; }
+  const kohde = tila.data.luukut.find(l => l.paiva === kohdePaiva);
+  if (!kohde) { ilmoita(`Luukkua ${kohdePaiva} ei löytynyt.`); return; }
+  const lahdeSisallot = lahto.sisalto_idt.map(id => tila.data.sisallot.find(x => String(x.id) === String(id))).filter(Boolean);
+  if (!lahdeSisallot.length) { ilmoita(`Luukussa ${lahto.paiva} ei ole kopioitavaa sisältöä.`); return; }
+  if (!confirm(`Kopioidaanko kaikki ${lahdeSisallot.length} sisältöä luukusta ${lahto.paiva} luukkuun ${kohdePaiva}?\n\nKohdeluukun nykyiset sisällöt säilyvät, ja kopiot lisätään niiden perään.`)) return;
+  let onnistui = 0;
+  try {
+    for (const alkuperainen of lahdeSisallot) {
+      const kopio = await kopioiSisaltoTietueena(alkuperainen);
+      const nykyinenKohde = tila.data.luukut.find(l => l.paiva === kohdePaiva);
+      const liitetty = await asetaLuukku(nykyinenKohde, [...nykyinenKohde.sisalto_idt, kopio.id]);
+      if (!liitetty) throw new Error("Kopion liittäminen kohdeluukkuun epäonnistui.");
+      onnistui++;
+    }
+    await lataaData();
+    piirraTekijat();
+    ilmoita(`${onnistui} sisältöä kopioitu luukkuun ${kohdePaiva}. Kopioita voi muokata erikseen.`);
+  } catch (e) {
+    await lataaData().catch(() => {});
+    piirraTekijat();
+    ilmoita(`${onnistui}/${lahdeSisallot.length} sisältöä kopioitu. Seuraava kopio epäonnistui: ${virheTeksti(e)}`);
+  }
+}
+
 async function poistaSisalto(s) {
   if (!confirm(`Poistetaanko tämä sisältö (${lajiNimi(s).toLowerCase()}, lisääjä ${s.tekija})? Se poistuu myös luukuista.`)) return;
   try {
@@ -1793,6 +1893,7 @@ function luukkuPaneeli(l, sis, kaytto) {
         h("div", { class: "ala" }, `${lajiNimi(s)}, ${s.tekija}`)),
       h("div", { class: "rivi-napit" },
         h("button", { class: "ikoninappi", type: "button", "aria-label": "Muokkaa", title: "Muokkaa", onclick: () => avaaMuokkaus(s) }, "✎"),
+        h("button", { class: "ikoninappi", type: "button", "aria-label": "Kopioi sisältö toiselle päivälle", title: "Kopioi toiselle päivälle", onclick: () => kopioiSisalto(s, l.paiva) }, "⧉"),
         h("button", { class: "ikoninappi", type: "button", "aria-label": "Siirrä ylemmäs", disabled: i === 0 || null, onclick: () => siirra(l, i, -1) }, "↑"),
         h("button", { class: "ikoninappi", type: "button", "aria-label": "Siirrä alemmas", disabled: i === idt.length - 1 || null, onclick: () => siirra(l, i, 1) }, "↓"),
         h("button", { class: "ikoninappi", type: "button", "aria-label": "Poista luukusta", onclick: () => asetaLuukku(l, idt.filter((_, k) => k !== i)) }, "✕")));
@@ -1806,6 +1907,7 @@ function luukkuPaneeli(l, sis, kaytto) {
   return h("section", { class: "lohko" },
     h("h2", {}, `Luukku ${l.paiva}`),
     h("p", { class: "ala" }, `Aukeaa ${l.paiva}. joulukuuta. Pirjo ja Jyrki näkevät sisällöt tässä järjestyksessä.`),
+    h("button", { class: "nappi toissijainen", type: "button", onclick: () => kopioiKokoLuukku(l), disabled: !idt.length || null }, "Kopioi koko luukku toiselle päivälle"),
     rivit.length
       ? h("ol", { class: "rivit" }, rivit)
       : h("p", { class: "tyhja" }, "Luukku on tyhjä. Lisää siihen sisältöä alta."),
@@ -1836,10 +1938,12 @@ async function asetaLuukku(l, idt) {
   piirraTekijat();
   try {
     await rpc("aseta_luukku", { p_koodi: tila.koodi, p_paiva: l.paiva, p_idt: idt });
+    return true;
   } catch (e) {
     l.sisalto_idt = vanha;
     piirraTekijat();
     ilmoita("Muutosta ei tallennettu: " + virheTeksti(e));
+    return false;
   }
 }
 
